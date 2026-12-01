@@ -75,7 +75,10 @@ public final class ShopCommands {
 				.then(Commands.literal("wand").executes(ctx -> openWandTab(ctx.getSource())))
 				.then(Commands.literal("reload")
 					.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-					.executes(ctx -> reload(ctx.getSource()))));
+					.executes(ctx -> reload(ctx.getSource())))
+				.then(Commands.literal("integrations")
+					.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+					.executes(ctx -> integrations(ctx.getSource()))));
 		});
 	}
 
@@ -239,6 +242,30 @@ public final class ShopCommands {
 		ShopGui gui = new ShopGui(p);
 		gui.showWandTab();
 		gui.open();
+		return Command.SINGLE_SUCCESS;
+	}
+
+	private static int integrations(CommandSourceStack source) {
+		ShopService svc = ShopService.get();
+		if (svc == null || svc.integrations() == null) {
+			source.sendFailure(Component.literal("The shop is not ready."));
+			return 0;
+		}
+		var r = svc.integrations();
+		if (r.loaded().isEmpty() && r.disabled().isEmpty()) {
+			source.sendSuccess(() -> Component.literal("No mods add items to the shop."), false);
+			return Command.SINGLE_SUCCESS;
+		}
+		for (var l : r.loaded()) {
+			source.sendSuccess(() -> Component.literal(l.modId() + ": " + l.items() + " items, " + l.tiers() + " tiers"), false);
+		}
+		for (String m : r.disabled()) {
+			source.sendSuccess(() -> Component.literal(m + ": disabled (addToShop is false)").withStyle(ChatFormatting.GRAY), false);
+		}
+		if (!r.errors().isEmpty() || !r.warnings().isEmpty()) {
+			int n = r.errors().size() + r.warnings().size();
+			source.sendSuccess(() -> Component.literal(n + " problem(s), see the server log.").withStyle(ChatFormatting.YELLOW), false);
+		}
 		return Command.SINGLE_SUCCESS;
 	}
 

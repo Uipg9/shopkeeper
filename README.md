@@ -19,12 +19,13 @@ A single-player `/shop` for **Minecraft 26.3** (Fabric). Earn coins by selling w
 | `/buy <item> [quantity]` | Buy without opening the menu, e.g. `/buy oak_log 64` or `/buy "iron ingot" 3` (tab-completes; quantity 1-2304; buys only what fits in your inventory) |
 | `/shop report` | Show today's earnings report |
 | `/shop reload` | Reload the config (operators only) |
+| `/shop integrations` | List mods that add items to the shop (operators only) |
 
 ## How it works
 
 - **Buying:** click an item to buy 1, shift-click to buy a stack, or right-click it for a page with Buy 1/16/64 and Sell 1/Stack/All buttons (handy on a controller).
 - **Selling:** click items in your own inventory while the shop is open. Only unmodified items sell (no renamed, enchanted or damaged gear).
-- **Tiers:** the tabs along the top (Basics, Underground, Deep, Rare by default). Pay a tier's unlock price once and it stays unlocked permanently.
+- **Tiers:** the tabs along the top (Basics, Underground, Deep, Rare by default). Pay a tier's unlock price once and it stays unlocked permanently. With more than 4 tiers, the slot next to the tabs becomes a scroll button (click for the next tiers, right-click for the previous ones), and your balance shows in its tooltip.
 
 ## Sell Wand
 
@@ -91,13 +92,17 @@ On first run `config\shopkeeper.json` is created from the bundled default. Edit 
 |---|---|
 | `startingBalance` | Whole number, 0 or more |
 | `sellFraction` | 0.25 to 0.40; default sell price is `floor(buy * sellFraction)` |
-| `tiers[]` | `id`, `name`, `icon` (item id), `unlockPrice`; the first tier must cost 0 |
+| `tiers[]` | `id`, `name`, `icon` (item id), `unlockPrice`; the first tier must cost 0; up to 32 tiers (more than 4 scroll in the menu) |
 | `items[]` | `id`, `tier`, `buy` (above 0); optional `sell` (below `buy`), optional `maxStack` (1-99); max 450 items per tier (the menu shows 45 per page with Previous/Next arrows); without an explicit `sell`, every item with `buy` of 2 or more sells for at least 1 |
 | `blackMarket` | Optional. `enabled` (default `true`), `slots` (1-9, default 6) |
 
 An item whose sell price works out below 1 simply cannot be sold.
 
 Only gear that is present in `items[]` can appear in the Black Market: wooden, stone, golden, chainmail, iron, diamond and turtle tools and armor, plus bow, crossbow, fishing rod and shield. Netherite, mace, trident and elytra never appear.
+
+## Adding items from other mods
+
+Any mod can put its items in the shop without depending on Shopkeeper: ship a `shopkeeper/integration.json` file in the jar. Entries in `config\shopkeeper.json` always win, and players can switch a mod's items off with `"addToShop": false` in that mod's config. See [docs/ADDING_ITEMS.md](docs/ADDING_ITEMS.md).
 
 ## Requirements
 

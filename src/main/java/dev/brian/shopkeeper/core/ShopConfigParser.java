@@ -16,8 +16,8 @@ import java.util.Set;
 public final class ShopConfigParser {
 	private ShopConfigParser() {}
 
-	/** Matches ShopRouter.TAB_COUNT. */
-	private static final int MAX_TIERS = ShopRouter.TAB_COUNT;
+	/** More tiers than ShopRouter.TAB_COUNT scroll in the menu. */
+	private static final int MAX_TIERS = ShopRouter.MAX_TIERS;
 	private static final Set<String> AIR_IDS = Set.of("minecraft:air", "minecraft:cave_air", "minecraft:void_air");
 
 	/** config is non-null only when errors is empty. */
@@ -82,16 +82,10 @@ public final class ShopConfigParser {
 					continue;
 				}
 				JsonObject t = te.getAsJsonObject();
-				String id = stringField(t, "id", where, errors);
-				String name = stringField(t, "name", where, errors);
-				String icon = stringField(t, "icon", where, errors);
-				Long price = longField(t, "unlockPrice", where, errors, false, 0L);
-				if (price != null && price < 0) errors.add(where + " unlockPrice must not be negative");
-				if (id != null && !tierIds.add(id)) errors.add("duplicate tier id '" + id + "'");
-				if (idx == 0 && price != null && price != 0) errors.add("first tier must have unlockPrice 0");
-				if (id != null && name != null && icon != null && price != null) {
-					tiers.add(new ShopConfig.Tier(id, name, price, icon));
-				}
+				ShopConfig.Tier tier = parseTier(t, where, errors);
+				if (tier != null && !tierIds.add(tier.id())) errors.add("duplicate tier id '" + tier.id() + "'");
+				if (idx == 0 && tier != null && tier.unlockPrice() != 0) errors.add("first tier must have unlockPrice 0");
+				if (tier != null) tiers.add(tier);
 				idx++;
 			}
 		}
@@ -111,43 +105,17 @@ public final class ShopConfigParser {
 					continue;
 				}
 				JsonObject o = ie.getAsJsonObject();
-				String id = stringField(o, "id", where, errors);
-				String tier = stringField(o, "tier", where, errors);
-				Long buy = longField(o, "buy", where, errors, false, 0L);
-				Long sell = longField(o, "sell", where, errors, true, null);
-				Long maxStackL = longField(o, "maxStack", where, errors, true, null);
-				boolean good = id != null && tier != null && buy != null;
+				ParsedItem p = parseItem(o, where, fraction, errors);
+				String id = p.id();
+				String tier = p.tier();
+				boolean good = p.item() != null;
 				if (id != null && !itemIds.add(id)) {
 					errors.add("duplicate item id '" + id + "'");
-					good = false;
-				}
-				if (id != null && AIR_IDS.contains(id)) {
-					errors.add(where + " item '" + id + "' is air and cannot be sold or bought");
 					good = false;
 				}
 				if (tier != null && !tierIds.contains(tier)) {
 					errors.add(where + " unknown tier '" + tier + "'");
 					good = false;
-				}
-				if (buy != null && buy <= 0) {
-					errors.add(where + " buy must be greater than 0");
-					good = false;
-				}
-				if (sell != null && sell < 0) {
-					errors.add(where + " sell must not be negative");
-					good = false;
-				} else if (sell != null && buy != null && sell >= buy) {
-					errors.add(where + " explicit sell must be less than buy");
-					good = false;
-				}
-				Integer maxStack = null;
-				if (maxStackL != null) {
-					if (maxStackL < 1 || maxStackL > 99) {
-						errors.add(where + " maxStack must be between 1 and 99");
-						good = false;
-					} else {
-						maxStack = maxStackL.intValue();
-					}
 				}
 				if (tier != null && tierIds.contains(tier)) {
 					int n = perTier.merge(tier, 1, Integer::sum);
@@ -155,9 +123,7 @@ public final class ShopConfigParser {
 						errors.add("tier '" + tier + "' has more than " + ShopConfig.MAX_ITEMS_PER_TIER + " items");
 					}
 				}
-				if (good && errors.isEmpty()) {
-					items.add(ShopConfig.makeItem(id, tier, buy, sell, maxStack, fraction));
-				}
+				if (good && errors.isEmpty()) items.add(p.item());
 			}
 		}
 
@@ -165,6 +131,52 @@ public final class ShopConfigParser {
 
 		if (!errors.isEmpty()) return fail(errors);
 		return new Result(new ShopConfig(starting, fraction, tiers, items, bm), List.of());
+	}
+
+	/** One "tiers" entry, checked on its own (no duplicate / position checks). Null when invalid; errors say why. */
+	static ShopConfig.Tier parseTier(JsonObject t, String where, List<String> errors) {
+		int before = errors.size();
+		String id = stringField(t, "id", where, errors);
+		String name = stringField(t, "name", where, errors);
+		String icon = stringField(t, "icon", where, errors);
+		Long price = longField(t, "unlockPrice", where, errors, false, 0L);
+		if (price != null && price < 0) errors.add(where + " unlockPrice must not be negative");
+		return errors.size() == before ? new ShopConfig.Tier(id, name, price, icon) : null;
+	}
+
+	/** id/tier are whatever could be read (may be null); item is null when the entry is invalid. */
+	record ParsedItem(String id, String tier, ShopConfig.Item item) {}
+
+	/**
+	 * One "items" entry, checked on its own (no duplicate / tier-exists checks), with the usual sell rule applied.
+	 */
+	static ParsedItem parseItem(JsonObject o, String where, double fraction, List<String> errors) {
+		int before = errors.size();
+		String id = stringField(o, "id", where, errors);
+		String tier = stringField(o, "tier", where, errors);
+		Long buy = longField(o, "buy", where, errors, false, 0L);
+		Long sell = longField(o, "sell", where, errors, true, null);
+		Long maxStackL = longField(o, "maxStack", where, errors, true, null);
+		if (id != null && AIR_IDS.contains(id)) {
+			errors.add(where + " item '" + id + "' is air and cannot be sold or bought");
+		}
+		if (buy != null && buy <= 0) {
+			errors.add(where + " buy must be greater than 0");
+		}
+		if (sell != null && sell < 0) {
+			errors.add(where + " sell must not be negative");
+		} else if (sell != null && buy != null && sell >= buy) {
+			errors.add(where + " explicit sell must be less than buy");
+		}
+		Integer maxStack = null;
+		if (maxStackL != null) {
+			if (maxStackL < 1 || maxStackL > 99) {
+				errors.add(where + " maxStack must be between 1 and 99");
+			} else {
+				maxStack = maxStackL.intValue();
+			}
+		}
+		return new ParsedItem(id, tier, errors.size() == before ? ShopConfig.makeItem(id, tier, buy, sell, maxStack, fraction) : null);
 	}
 
 	private static ShopConfig.BlackMarketSettings parseBlackMarket(JsonObject root, List<String> errors) {

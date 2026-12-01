@@ -40,6 +40,8 @@ public final class ShopGui extends SimpleGui {
 
 	private final UUID id;
 	private int selectedTab = 0;
+	/** First tier shown in the tab row; only non-zero with more tiers than ShopRouter.TAB_COUNT. */
+	private int tierOffset = 0;
 	private boolean blackMarketSelected = false;
 	/** The Sell Wand tab is open (items area shows wand buttons). */
 	private boolean wandSelected = false;
@@ -121,7 +123,7 @@ public final class ShopGui extends SimpleGui {
 
 	/** Every buyable item of the selected tier (all pages); empty when locked. */
 	private List<ShopConfig.Item> tierItems(ShopConfig cfg, Economy eco) {
-		if (selectedTab >= cfg.tiers().size() || selectedTab >= ShopRouter.TAB_COUNT) return List.of();
+		if (selectedTab >= cfg.tiers().size()) return List.of();
 		ShopConfig.Tier tier = cfg.tiers().get(selectedTab);
 		if (!eco.isUnlocked(id, tier.id())) return List.of();
 		return cfg.itemsIn(tier.id()).stream().filter(i -> resolve(i.id()).isPresent()).toList();
@@ -146,6 +148,8 @@ public final class ShopGui extends SimpleGui {
 		ShopConfig cfg = svc.config();
 		Economy eco = svc.economy();
 		if (selectedTab >= cfg.tiers().size()) selectedTab = 0;
+		int tierCount = cfg.tiers().size();
+		tierOffset = ShopRouter.tiersScroll(tierCount) ? ShopRouter.clampTierOffset(tierOffset, tierCount) : 0;
 		long day = eco.day();
 		renderedDay = day;
 		List<BlackMarket.Offer> offers = offers(svc, day);
@@ -154,7 +158,8 @@ public final class ShopGui extends SimpleGui {
 		int pages = ShopRouter.pageCount(all.size());
 		page = ShopRouter.clampPage(page, all.size());
 
-		for (int t = 0; t < ShopRouter.TAB_COUNT && t < cfg.tiers().size(); t++) {
+		for (int slot = 0; slot < ShopRouter.TAB_COUNT && tierOffset + slot < tierCount; slot++) {
+			int t = tierOffset + slot;
 			ShopConfig.Tier tier = cfg.tiers().get(t);
 			GuiElementBuilder b;
 			if (eco.isUnlocked(id, tier.id())) {
@@ -166,7 +171,7 @@ public final class ShopGui extends SimpleGui {
 				b = new GuiElementBuilder(Items.STAINED_GLASS_PANE.gray()).setName(plain(tier.name(), ChatFormatting.RED))
 					.addLoreLine(Component.literal("Locked - unlock for " + tier.unlockPrice() + " coins - click to buy").withStyle(ChatFormatting.GRAY));
 			}
-			setSlot(t, b);
+			setSlot(slot, b);
 		}
 		if (!offers.isEmpty()) {
 			GuiElementBuilder bm = new GuiElementBuilder(Items.SKELETON_SKULL).setName(plain("Black Market", ChatFormatting.DARK_PURPLE))
@@ -184,7 +189,22 @@ public final class ShopGui extends SimpleGui {
 		if (!blackMarketSelected && pages > 1) {
 			balance.addLoreLine(Component.literal("Page " + (page + 1) + "/" + pages).withStyle(ChatFormatting.GRAY));
 		}
-		setSlot(ShopRouter.BALANCE_SLOT, balance);
+		if (ShopRouter.tiersScroll(tierCount)) {
+			// No free slot in the top row: the balance slot turns into the tier scroll button, balance in its tooltip.
+			GuiElementBuilder scroll = new GuiElementBuilder(Items.SPECTRAL_ARROW)
+				.setName(plain("◀ more tiers / more tiers ▶", ChatFormatting.AQUA))
+				.addLoreLine(Component.literal("Tiers " + (tierOffset + 1) + "-" + (tierOffset + ShopRouter.TAB_COUNT) + " of " + tierCount)
+					.withStyle(ChatFormatting.GRAY))
+				.addLoreLine(Component.literal("Click: more tiers ▶").withStyle(ChatFormatting.GRAY))
+				.addLoreLine(Component.literal("Right-click: ◀ more tiers").withStyle(ChatFormatting.GRAY))
+				.addLoreLine(Component.literal("Balance: " + eco.balance(id)).withStyle(ChatFormatting.YELLOW));
+			if (!blackMarketSelected && pages > 1) {
+				scroll.addLoreLine(Component.literal("Page " + (page + 1) + "/" + pages).withStyle(ChatFormatting.GRAY));
+			}
+			setSlot(ShopRouter.TIER_SCROLL_SLOT, scroll);
+		} else {
+			setSlot(ShopRouter.BALANCE_SLOT, balance);
+		}
 		GuiElementBuilder wandTab = new GuiElementBuilder(Items.BLAZE_ROD).setName(plain("Sell Wand", ChatFormatting.GOLD))
 			.addLoreLine(Component.literal("Sell whole chests at once. Buy, upgrade, recharge.").withStyle(ChatFormatting.GRAY));
 		if (wandSelected) wandTab.glow();
@@ -466,7 +486,7 @@ public final class ShopGui extends SimpleGui {
 		}
 		boolean inPages = !wandSelected && detailItemId == null;
 		Action act = ShopRouter.route(index, kind, t -> t < cfg.tiers().size() && eco.isUnlocked(id, cfg.tiers().get(t).id()),
-			bmShown, blackMarketSelected, inPages && page > 0, inPages && page < pages - 1);
+			bmShown, blackMarketSelected, inPages && page > 0, inPages && page < pages - 1, cfg.tiers().size(), tierOffset);
 		switch (act.type()) {
 			case NONE -> { }
 			case SELECT_WAND -> {
@@ -488,6 +508,14 @@ public final class ShopGui extends SimpleGui {
 				wandSelected = false;
 				detailItemId = null;
 				page = 0;
+				refresh();
+			}
+			case TIERS_NEXT -> {
+				tierOffset = ShopRouter.nextTierOffset(tierOffset, cfg.tiers().size());
+				refresh();
+			}
+			case TIERS_PREV -> {
+				tierOffset = ShopRouter.prevTierOffset(tierOffset, cfg.tiers().size());
 				refresh();
 			}
 			case PREV_PAGE -> {

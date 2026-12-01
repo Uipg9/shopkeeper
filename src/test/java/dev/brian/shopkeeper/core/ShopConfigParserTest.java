@@ -104,17 +104,6 @@ class ShopConfigParserTest {
 		}
 	}
 
-	@Test
-	void maxFourTiers() {
-		String t = "{\"id\":\"%s\",\"name\":\"N\",\"unlockPrice\":%d,\"icon\":\"a:b\"}";
-		StringBuilder four = new StringBuilder("[");
-		for (int i = 0; i < 4; i++) four.append(i > 0 ? "," : "").append(t.formatted("t" + i, i * 10));
-		String four4 = four.append(']').toString();
-		assertTrue(ShopConfigParser.parse(json("0.3", four4, "[]")).ok());
-		String five = four4.substring(0, four4.length() - 1) + "," + t.formatted("t4", 50) + "]";
-		assertError(ShopConfigParser.parse(json("0.3", five, "[]")), "4 tiers");
-	}
-
 	static String withBlackMarket(String block) {
 		String base = json("0.3", TIERS, "[{\"id\":\"a:b\",\"tier\":\"basics\",\"buy\":10}]");
 		return base.substring(0, base.length() - 1) + ",\"blackMarket\":" + block + "}";
@@ -179,5 +168,24 @@ class ShopConfigParserTest {
 			assertFalse(r.errors().isEmpty());
 		}
 		assertDoesNotThrow(() -> ShopConfigParser.parse(null));
+	}
+
+	static String tiers(int n) {
+		StringBuilder sb = new StringBuilder("[");
+		for (int i = 0; i < n; i++) {
+			if (i > 0) sb.append(',');
+			sb.append("{\"id\":\"t").append(i).append("\",\"name\":\"T").append(i).append("\",\"unlockPrice\":")
+					.append(i == 0 ? 0 : 100).append(",\"icon\":\"minecraft:dirt\"}");
+		}
+		return sb.append(']').toString();
+	}
+
+	@Test
+	void moreTiersThanTabSlotsUpToMax() {
+		var r = ShopConfigParser.parse(json("0.3", tiers(6), "[{\"id\":\"a:b\",\"tier\":\"t5\",\"buy\":10}]"));
+		assertTrue(r.ok(), r.errors().toString());
+		assertEquals(6, r.config().tiers().size());
+		assertTrue(ShopConfigParser.parse(json("0.3", tiers(ShopRouter.MAX_TIERS), "[]")).ok());
+		assertError(ShopConfigParser.parse(json("0.3", tiers(ShopRouter.MAX_TIERS + 1), "[]")), "at most " + ShopRouter.MAX_TIERS);
 	}
 }

@@ -6,6 +6,7 @@ import dev.brian.shopkeeper.core.Economy;
 import dev.brian.shopkeeper.core.ReportFormat;
 import dev.brian.shopkeeper.core.ShopConfig;
 import dev.brian.shopkeeper.core.ShopConfigParser;
+import dev.brian.shopkeeper.core.ShopIntegrations;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +30,7 @@ public final class ShopService {
 	private static final Logger LOG = LoggerFactory.getLogger("shopkeeper");
 	private static final String DEFAULT_RESOURCE = "/shopkeeper/default_shop.json";
 	private static ShopService instance;
+	static IntegrationDiscovery discovery = IntegrationDiscovery.fabric();
 
 	/** usedDefault: the user text was invalid (errors says why) and the bundled default was parsed instead. */
 	record Loaded(ShopConfig config, List<String> errors, boolean usedDefault) {}
@@ -48,6 +50,7 @@ public final class ShopService {
 	private ShopConfig config;
 	private Economy economy;
 	private MinecraftServer server;
+	private ShopIntegrations.Result integrations;
 
 	private ShopService(ShopData data, Path configPath, ShopConfig config) {
 		this.data = data;
@@ -80,7 +83,9 @@ public final class ShopService {
 			loaded.errors().forEach(e -> LOG.error("  {}", e));
 		}
 		if (loaded.config() == null) throw new IllegalStateException("bundled default shop config is invalid");
-		instance = new ShopService(ShopData.get(server), path, loaded.config());
+		ShopIntegrations.Result merged = mergeIntegrations(loaded.config());
+		instance = new ShopService(ShopData.get(server), path, merged.config());
+		instance.integrations = merged;
 		instance.server = server;
 		instance.refreshDeal();
 		instance.unknownItemIds().forEach(id -> LOG.warn("Config item '{}' is not a known item id", id));
@@ -91,6 +96,23 @@ public final class ShopService {
 			instance.save();
 			instance = null;
 		}
+	}
+
+	/** Adds other mods' integration files on top of shopkeeper.json and logs the outcome. Never throws. */
+	private static ShopIntegrations.Result mergeIntegrations(ShopConfig base) {
+		List<ShopIntegrations.Source> sources;
+		try {
+			sources = discovery.discover();
+		} catch (RuntimeException ex) {
+			LOG.error("Shop: integration discovery failed, ignoring integrations: {}", ex.toString());
+			sources = List.of();
+		}
+		ShopIntegrations.Result r = ShopIntegrations.merge(base, sources);
+		r.errors().forEach(e -> LOG.error("Shop: {}", e));
+		r.warnings().forEach(w -> LOG.warn("Shop: {}", w));
+		r.disabled().forEach(m -> LOG.info("Shop: integration from {} disabled (addToShop is false)", m));
+		r.loaded().forEach(l -> LOG.info("Shop: added {} items from {}", l.items(), l.modId()));
+		return r;
 	}
 
 	private static String readDefault() {
@@ -108,6 +130,11 @@ public final class ShopService {
 
 	public Economy economy() {
 		return economy;
+	}
+
+	/** What the last init / reload merged from other mods. */
+	public ShopIntegrations.Result integrations() {
+		return integrations;
 	}
 
 	/** Recomputes today's deal from the overworld day and seed. Never persisted. */
@@ -172,9 +199,11 @@ public final class ShopService {
 		}
 		ShopConfigParser.Result r = ShopConfigParser.parse(text);
 		if (!r.ok()) return r.errors();
-		Economy next = new Economy(r.config());
+		ShopIntegrations.Result merged = mergeIntegrations(r.config());
+		Economy next = new Economy(merged.config());
 		next.restore(economy.snapshot());
-		config = r.config();
+		config = merged.config();
+		integrations = merged;
 		economy = next;
 		refreshDeal();
 		unknownItemIds().forEach(id -> LOG.warn("Config item '{}' is not a known item id", id));

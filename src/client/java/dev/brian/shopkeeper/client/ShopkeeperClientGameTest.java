@@ -14,8 +14,10 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.loader.api.FabricLoader;
+import dev.brian.shopkeeper.IntegrationDiscovery;
 import dev.brian.shopkeeper.SellWand;
 import dev.brian.shopkeeper.ShopService;
+import dev.brian.shopkeeper.core.ShopRouter;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -42,6 +44,14 @@ public class ShopkeeperClientGameTest implements FabricClientGameTest {
 		if (!FabricLoader.getInstance().isModLoaded(Shopkeeper.MOD_ID)) {
 			throw new AssertionError(Shopkeeper.MOD_ID + " is not loaded");
 		}
+		// Another mod's shopkeeper/integration.json, injected before the server starts: a 5th tier "modded" (reached
+		// with the tier scroll button) holding the dragon egg (not in the default shop). Stone is in the default shop,
+		// so its shopkeeper.json price must win.
+		IntegrationDiscovery.addTestIntegration("gametestintegration", "{\"tiers\":["
+			+ "{\"id\":\"modded\",\"name\":\"Modded\",\"unlockPrice\":0,\"icon\":\"minecraft:dragon_egg\"}],"
+			+ "\"items\":["
+			+ "{\"id\":\"minecraft:dragon_egg\",\"tier\":\"modded\",\"buy\":50000,\"maxStack\":1},"
+			+ "{\"id\":\"minecraft:stone\",\"tier\":\"basics\",\"buy\":999999}]}");
 
 		context.waitForScreen(TitleScreen.class);
 		context.waitTicks(60); // let the menu fade-in finish so the screenshot is clean
@@ -56,9 +66,11 @@ public class ShopkeeperClientGameTest implements FabricClientGameTest {
 				throw new AssertionError("player/level missing after world creation");
 			}
 			context.takeScreenshot("in_world");
+			checkIntegration(world);
 
 			ShopRun run = new ShopRun(context, world);
 			run.execute();
+			run.moddedTier();
 			expectedBalance = run.finalBalance;
 			save = world.getWorldSave();
 
@@ -118,6 +130,27 @@ public class ShopkeeperClientGameTest implements FabricClientGameTest {
 			System.out.println("[shopkeeper-test] PASS persistence (balance " + bal + ", underground unlocked)");
 			context.takeScreenshot("after_reopen");
 		}
+	}
+
+	private static void checkIntegration(TestSingleplayerContext world) {
+		String problem = world.getServer().computeOnServer(server -> {
+			var cfg = ShopService.get().config();
+			var egg = cfg.item("minecraft:dragon_egg");
+			if (egg == null) return "integration item minecraft:dragon_egg missing from the shop";
+			if (cfg.tiers().size() != 5 || !cfg.tiers().get(4).id().equals("modded")) return "modded tier is not the 5th tier: " + cfg.tiers();
+			if (!egg.tier().equals("modded") || egg.buy() != 50000 || !egg.sellable()
+				|| !Integer.valueOf(1).equals(egg.maxStack())) {
+				return "integration item has wrong values: " + egg;
+			}
+			if (cfg.item("minecraft:stone").buy() == 999999) return "integration overrode shopkeeper.json price for stone";
+			var loaded = ShopService.get().integrations().loaded();
+			if (loaded.stream().noneMatch(l -> l.modId().equals("gametestintegration") && l.items() == 1 && l.tiers() == 1)) {
+				return "integration not reported: " + loaded;
+			}
+			return null;
+		});
+		if (problem != null) throw new AssertionError(problem);
+		System.out.println("[shopkeeper-test] PASS integration.json tier + item merged into the shop");
 	}
 
 	/** The end-to-end shop scenario. Everything the player does goes through the real client; checks read server state. */
@@ -361,8 +394,9 @@ public class ShopkeeperClientGameTest implements FabricClientGameTest {
 			bal += 10000;
 			expect(balance() == bal, "refund bookkeeping: " + balance() + " vs " + bal);
 
-			boolean hotUi = unlocked(hot.tier()) && hot.tierIndex() >= 0;
-			boolean cheapUi = unlocked(cheap.tier()) && cheap.tierIndex() >= 0;
+			// Only tiers on the first tab window are clicked directly (a 5th tier needs the scroll button).
+			boolean hotUi = unlocked(hot.tier()) && hot.tierIndex() >= 0 && hot.tierIndex() < ShopRouter.TAB_COUNT;
+			boolean cheapUi = unlocked(cheap.tier()) && cheap.tierIndex() >= 0 && cheap.tierIndex() < ShopRouter.TAB_COUNT;
 			if (cheapUi) {
 				click(cheap.tierIndex());
 				int slot = shopSlot(cheap);
@@ -932,6 +966,29 @@ public class ShopkeeperClientGameTest implements FabricClientGameTest {
 			world.getServer().runCommand("clear @p");
 			context.waitTicks(4);
 			return bal;
+		}
+
+		/** The 5th tier is off the 4 tab slots: the scroll button (slot 4) brings it into view, then it is selected. */
+		void moddedTier() {
+			long bal = balance();
+			openShopViaChat();
+			context.waitForScreen(ContainerScreen.class);
+			context.waitTicks(10);
+			requireShopScreen("modded tier");
+			expect(isItem(clientSlot(ShopRouter.TIER_SCROLL_SLOT), "minecraft:spectral_arrow"),
+				"5 tiers: slot 4 is not the tier scroll button: " + clientSlot(ShopRouter.TIER_SCROLL_SLOT));
+			int tiers = world.getServer().computeOnServer(server -> ShopService.get().config().tiers().size());
+			int slot = ShopRouter.tabSlotOf(4, ShopRouter.nextTierOffset(0, tiers));
+			expect(slot >= 0, "modded tier not visible after one scroll");
+			click(ShopRouter.TIER_SCROLL_SLOT);
+			expect(isItem(clientSlot(slot), "minecraft:dragon_egg"), "after scrolling, slot " + slot + " shows " + clientSlot(slot));
+			click(slot);
+			expect(isItem(clientSlot(9), "minecraft:dragon_egg"), "modded tier slot 9 shows " + clientSlot(9));
+			context.takeScreenshot("shop_modded_tier");
+			context.runOnClient(mc -> mc.player.closeContainer());
+			context.waitTicks(10);
+			expect(balance() == bal, "browsing the modded tier changed the balance");
+			pass("modded 5th tier reached via the tier scroll button");
 		}
 
 		void execute() {
