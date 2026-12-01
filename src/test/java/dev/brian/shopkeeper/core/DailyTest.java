@@ -115,4 +115,27 @@ class DailyTest {
 			assertFalse(e.buy(p, item.id(), 1, 0).ok());
 		}
 	}
+
+	@Test
+	void hotSellAlwaysBelowCheapBuySoSaleThenHotNeverProfits() throws Exception {
+		// gold_ingot (buy 85, sell 64): sale price 65, so the hot price may not reach 65.
+		var gold = ShopConfig.makeItem("a:gold", "t", 85, 64L, null, 0.3);
+		assertEquals(65, Daily.cheapBuy(gold));
+		assertTrue(Daily.hotSell(gold) < Daily.cheapBuy(gold));
+		for (long buy = 2; buy <= 600; buy++) {
+			for (long sell = 1; sell < buy; sell++) {
+				var it = ShopConfig.makeItem("a:x", "t", buy, sell, null, 0.3);
+				assertTrue(Daily.hotSell(it) < Daily.cheapBuy(it), buy + "/" + sell);
+				assertTrue(Daily.hotSell(it) >= sell, buy + "/" + sell);
+			}
+		}
+		var cfg = defaults();
+		for (var it : cfg.items()) {
+			if (it.sellable()) assertTrue(Daily.hotSell(it) < Daily.cheapBuy(it), it.id());
+		}
+		for (long d = 0; d < 300; d++) {
+			var deal = Daily.pick(d, 42, cfg);
+			assertTrue(Daily.hotSell(cfg.item(deal.hotId())) > cfg.item(deal.hotId()).sell(), "hot pick without a bonus");
+		}
+	}
 }

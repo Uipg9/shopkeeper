@@ -10,10 +10,14 @@ public final class Daily {
 	/** Either id may be null when too few items are eligible. */
 	public record Deal(String hotId, String cheapId) {}
 
-	/** Sell price on a hot day: min(floor(sell*3/2), buy-1), never below the normal sell. */
+	/**
+	 * Sell price on a hot day: min(floor(sell*3/2), cheapBuy-1), never below the normal sell. Staying below the sale
+	 * price means buying on the sale day and selling on the hot day never profits; items left with no bonus are
+	 * simply never picked as hot.
+	 */
 	public static long hotSell(ShopConfig.Item it) {
 		if (!it.sellable()) return it.sell();
-		return Math.max(it.sell(), Math.min(Math.floorDiv(it.sell() * 3, 2), it.buy() - 1));
+		return Math.max(it.sell(), Math.min(Math.floorDiv(it.sell() * 3, 2), cheapBuy(it) - 1));
 	}
 
 	/** Buy price on a sale day: max(ceil(buy*3/4), sell+1), never above the normal buy. */

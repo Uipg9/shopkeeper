@@ -98,7 +98,10 @@ public final class Economy {
 		return r != null && r.hasActivity() ? Optional.of(r) : Optional.empty();
 	}
 
-	/** Items bought today from the black market slots (copy). Purchases from other days are dropped. */
+	/**
+	 * Black market offers bought today (copy), as {@link BlackMarket#purchaseKey} values (the "slot" ints here and in
+	 * the save are those keys). Purchases from other days are dropped.
+	 */
 	public Set<Integer> blackMarketBought(UUID id, long day) {
 		Player p = players.get(id);
 		if (p == null) return Set.of();
@@ -113,7 +116,7 @@ public final class Economy {
 		return blackMarketBought(id, day).contains(slot);
 	}
 
-	/** True if newly marked; false for unknown players, negative slots, or already bought. */
+	/** True if newly marked; false for unknown players, negative keys, or already bought. */
 	public boolean markBlackMarketBought(UUID id, long day, int slot) {
 		if (slot < 0 || !players.containsKey(id)) return false;
 		blackMarketBought(id, day);

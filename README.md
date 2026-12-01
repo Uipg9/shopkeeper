@@ -52,7 +52,7 @@ Selling pays 30% of the buy price by default (rounded down). The config enforces
 
 ## Daily deals
 
-Each Minecraft day one item is **HOT** (sells at x1.5, never above its buy price) and a different one is on **SALE** (buys at x0.75, never below its sell price). They are picked from the world seed and the day, so nothing is saved. Deals show in the item tooltip with a glow. Any tier can be picked, but a deal only helps if you have unlocked that tier.
+Each Minecraft day one item is **HOT** (sells at up to x1.5) and a different one is on **SALE** (buys at x0.75, never below its sell price). The hot price always stays below that item's sale price, so buying on a sale day and selling on a hot day never makes a profit (items too tight to get a bonus are never hot). They are picked from the world seed and the day, so nothing is saved. Deals show in the item tooltip with a glow. Any tier can be picked, but a deal only helps if you have unlocked that tier.
 
 ## Daily earnings report
 
@@ -63,7 +63,7 @@ When the Minecraft day rolls over (or when you log in) you get one chat line for
 A tab in the shop menu offers cheap used vanilla gear each day (partial durability, modest enchantments), plus enchanted books (Mending is a rare roll), rare loot (heart of the sea, discs, trial keys, totems, a damaged trident or even netherite gear) and a Mystery Bundle. One offer a day is a half-price LUCKY DEAL. No elytra. Stock rotates every Minecraft day from the world seed, and each offer can be bought once per day. No new items are added to the game.
 
 - Gear costs at most 70% of the new price.
-- You can't sell it back (the shop only buys unmodified items).
+- It's never worth selling back: used gear and enchanted books can't be sold (the shop only buys unmodified items), and plain goods (rare loot, Mystery Bundle contents) are never priced below what the shop pays for them, even on a LUCKY DEAL or a HOT day.
 - Gear from a tier you haven't unlocked shows "Requires <tier> tier" and can't be bought until you unlock that tier.
 
 ## Config

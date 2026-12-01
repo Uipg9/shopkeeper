@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.loader.api.FabricLoader;
+import dev.brian.shopkeeper.SellWand;
 import dev.brian.shopkeeper.ShopService;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
@@ -855,6 +856,84 @@ public class ShopkeeperClientGameTest implements FabricClientGameTest {
 			return bal;
 		}
 
+		/** Places a chest next to the player holding the given stacks; locked to a diamond key when locked is true. */
+		private net.minecraft.core.BlockPos wandChest(int dx, boolean locked) {
+			net.minecraft.core.BlockPos pos = world.getServer().computeOnServer(server -> {
+				ServerPlayer p = server.getPlayerList().getPlayers().getFirst();
+				net.minecraft.core.BlockPos at = p.blockPosition().offset(dx, 0, 0);
+				p.level().setBlock(at, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState(), 3);
+				var be = (net.minecraft.world.level.block.entity.ChestBlockEntity) p.level().getBlockEntity(at);
+				be.setItem(0, new ItemStack(net.minecraft.world.item.Items.STONE, 5));
+				return at;
+			});
+			if (locked) {
+				world.getServer().runCommand("data merge block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
+					+ " {lock:{items:\"minecraft:diamond\"}}");
+				context.waitTicks(2);
+				boolean isLocked = world.getServer().computeOnServer(server -> ((net.minecraft.world.level.block.entity.BaseContainerBlockEntity)
+					server.getPlayerList().getPlayers().getFirst().level().getBlockEntity(pos)).isLocked());
+				expect(isLocked, "wand test setup: chest at " + pos + " did not get locked");
+			}
+			return pos;
+		}
+
+		/** Right-clicks the block with the main hand through the real UseBlockCallback; returns [stone left, wand uses]. */
+		private int[] wandUse(net.minecraft.core.BlockPos pos) {
+			context.waitTicks(12); // past the wand cooldown
+			return world.getServer().computeOnServer(server -> {
+				ServerPlayer p = server.getPlayerList().getPlayers().getFirst();
+				net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.invoker().interact(p, p.level(),
+					net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.phys.BlockHitResult(
+						net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false));
+				var be = (net.minecraft.world.level.block.entity.ChestBlockEntity) p.level().getBlockEntity(pos);
+				return new int[] { be.getItem(0).getCount(), SellWand.read(p.getMainHandItem()).uses() };
+			});
+		}
+
+		/** W1 wands never stack; W2 a locked chest is refused; W3 an unlocked chest sells. */
+		private long sellWand(long bal) {
+			world.getServer().runCommand("clear @p");
+			context.waitTicks(4);
+			int[] wands = world.getServer().computeOnServer(server -> {
+				ServerPlayer p = server.getPlayerList().getPlayers().getFirst();
+				p.getInventory().setSelectedSlot(0);
+				ItemStack a = SellWand.create(1);
+				p.getInventory().setItem(0, a);
+				p.getInventory().add(SellWand.create(1));
+				int stacks = 0, total = 0;
+				for (ItemStack s : p.getInventory().getNonEquipmentItems()) {
+					if (SellWand.isWand(s)) {
+						stacks++;
+						total += s.getCount();
+					}
+				}
+				return new int[] { a.getMaxStackSize(), stacks, total };
+			});
+			expect(wands[0] == 1, "Sell Wand max stack size " + wands[0] + ", expected 1");
+			expect(wands[1] == 2 && wands[2] == 2, "two wands merged: " + wands[1] + " stacks, " + wands[2] + " total");
+			pass("W1 Sell Wands never stack (max stack size 1, two wands stay two stacks)");
+
+			int uses = world.getServer().computeOnServer(server ->
+				SellWand.read(server.getPlayerList().getPlayers().getFirst().getMainHandItem()).uses());
+			var locked = wandChest(2, true);
+			int[] r = wandUse(locked);
+			expect(r[0] == 5, "Sell Wand sold from a locked chest: " + r[0] + " stone left");
+			expect(r[1] == uses, "Sell Wand used a charge on a locked chest: " + r[1] + " vs " + uses);
+			expect(balance() == bal, "Sell Wand credited " + (balance() - bal) + " from a locked chest");
+			pass("W2 Sell Wand refuses a locked chest: nothing sold, no charge used");
+
+			var open = wandChest(-2, false);
+			r = wandUse(open);
+			expect(r[0] == 0, "Sell Wand left " + r[0] + " stone in an unlocked chest");
+			expect(r[1] == uses - 1, "Sell Wand uses " + r[1] + ", expected " + (uses - 1));
+			expect(balance() > bal, "Sell Wand credited nothing from an unlocked chest");
+			bal = balance();
+			pass("W3 Sell Wand sells an unlocked chest (balance " + bal + ")");
+			world.getServer().runCommand("clear @p");
+			context.waitTicks(4);
+			return bal;
+		}
+
 		void execute() {
 			// 6. Registry check first so a bad id is reported even if clicks later fail.
 			java.util.List<String> unknown = world.getServer().computeOnServer(server -> ShopService.get().unknownItemIds());
@@ -1053,6 +1132,9 @@ public class ShopkeeperClientGameTest implements FabricClientGameTest {
 			bal = balance();
 			finalBalance = bal;
 			pass("8b /shop sellall sold stone + baked potatoes, skipped renamed potatoes, damaged swords, bedrock (balance " + bal + ")");
+
+			bal = sellWand(bal);
+			finalBalance = bal;
 
 			bal = commands(bal);
 			finalBalance = bal;

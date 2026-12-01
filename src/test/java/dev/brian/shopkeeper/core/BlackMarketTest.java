@@ -385,4 +385,85 @@ class BlackMarketTest {
 		assertEquals(1, BlackMarket.price(1, 0.1, List.of()));
 		assertEquals(1, BlackMarket.price(2, 0.1, List.of(new BlackMarket.Ench("a:b", 3))));
 	}
+
+	/** Coins the shop pays for the plain goods in an offer at the best (hot) sell price; test-side oracle. */
+	static long resale(BlackMarket.Offer o, ShopConfig cfg) {
+		long v = 0;
+		switch (o.kind()) {
+			case RARE -> {
+				if (o.durabilityLeft() >= 1.0) v += best(cfg, o.itemId()) * o.count();
+			}
+			case CRATE -> {
+				v += best(cfg, o.itemId());
+				for (var g : o.contents()) v += best(cfg, g.itemId()) * g.count();
+			}
+			default -> {
+			}
+		}
+		return v;
+	}
+
+	static long best(ShopConfig cfg, String id) {
+		var it = cfg.item(id);
+		return it == null || !it.sellable() ? 0 : Daily.hotSell(it);
+	}
+
+	@Test
+	void plainGoodsAreNeverWorthSellingBack() {
+		// Default config: nautilus shells sell for 180 and the black market asks 350 each, half that when lucky.
+		assertNeverWorthSellingBack(config);
+		// Synthetic config where the shop pays a lot for the rare goods and crate contents.
+		List<ShopConfig.Item> items = new java.util.ArrayList<>();
+		for (var r : BlackMarket.RARE_GOODS) {
+			for (String id : r.ids()) items.add(ShopConfig.makeItem(id, "t", 100000, 39000L, null, 0.3));
+		}
+		for (var g : BlackMarket.CRATE_GOODS) items.add(ShopConfig.makeItem(g.id(), "t", 5000, 1900L, null, 0.3));
+		items.add(ShopConfig.makeItem("minecraft:bundle", "t", 5000, 1900L, null, 0.3));
+		assertNeverWorthSellingBack(new ShopConfig(0, 0.3, List.of(new ShopConfig.Tier("t", "T", 0, "minecraft:stone")),
+				items, ShopConfig.BlackMarketSettings.DEFAULT));
+	}
+
+	static void assertNeverWorthSellingBack(ShopConfig cfg) {
+		int checked = 0;
+		for (long seed : SEEDS) {
+			for (long day = 0; day <= 2000; day++) {
+				for (var o : BlackMarket.generate(day, seed, cfg)) {
+					long back = resale(o, cfg);
+					if (back == 0) continue;
+					checked++;
+					assertTrue(o.price() >= back, "day " + day + " seed " + seed + ": " + o + " resells for " + back);
+				}
+			}
+		}
+		assertTrue(checked > 0);
+	}
+
+	@Test
+	void purchaseKeyIsStableAcrossSlotShiftsAndUniquePerDay() {
+		for (long seed : SEEDS) {
+			for (long day = 0; day <= 500; day++) {
+				var offers = BlackMarket.generate(day, seed, config);
+				Set<Integer> keys = new HashSet<>();
+				for (var o : offers) {
+					int k = BlackMarket.purchaseKey(o);
+					assertTrue(k >= 0, o.toString());
+					assertTrue(keys.add(k), "duplicate key on day " + day + ": " + o);
+				}
+			}
+		}
+		// Fewer gear slots (e.g. after /shop reload) shift every extra to a new slot index; the key must not change.
+		var six = BlackMarket.generate(9, 9, richConfig(6, true));
+		var three = BlackMarket.generate(9, 9, richConfig(3, true));
+		var book6 = of(six, BlackMarket.Kind.BOOK).get(0);
+		var book3 = of(three, BlackMarket.Kind.BOOK).get(0);
+		assertNotEquals(book6.slot(), book3.slot());
+		assertEquals(book6.enchants(), book3.enchants());
+		assertEquals(BlackMarket.purchaseKey(book6), BlackMarket.purchaseKey(book3));
+		// Same item, different kind or enchant: different keys.
+		var a = new BlackMarket.Offer(0, "minecraft:enchanted_book", 1.0, List.of(new BlackMarket.Ench("minecraft:power", 1)), 5,
+				BlackMarket.Kind.BOOK, 1, false, List.of());
+		var b = new BlackMarket.Offer(0, "minecraft:enchanted_book", 1.0, List.of(new BlackMarket.Ench("minecraft:smite", 1)), 5,
+				BlackMarket.Kind.BOOK, 1, false, List.of());
+		assertNotEquals(BlackMarket.purchaseKey(a), BlackMarket.purchaseKey(b));
+	}
 }

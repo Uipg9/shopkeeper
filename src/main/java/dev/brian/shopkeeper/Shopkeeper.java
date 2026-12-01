@@ -26,7 +26,10 @@ public class Shopkeeper implements ModInitializer {
 		ShopCommands.register();
 		SellWand.register();
 		ServerLifecycleEvents.SERVER_STARTED.register(ShopService::init);
-		ServerLifecycleEvents.SERVER_STOPPING.register(server -> ShopService.shutdown());
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+			ShopService.shutdown();
+			ShopSell.clearUndo();
+		});
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
 			ShopService svc = ShopService.get();
 			if (svc != null) svc.tick();

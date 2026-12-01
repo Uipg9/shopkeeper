@@ -31,8 +31,10 @@ import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.BlockHitResult;
 
 /**
@@ -66,8 +68,9 @@ public final class SellWand {
 		return new Data(level, t.getIntOr("uses", 0), t.getLongOr("earned", 0));
 	}
 
-	/** Writes wand data plus the name, glint and lore that show it. */
+	/** Writes wand data plus the name, glint and lore that show it. Wands never stack: uses and payments are per wand. */
 	public static void write(ItemStack stack, Data d) {
+		stack.set(DataComponents.MAX_STACK_SIZE, 1);
 		CompoundTag t = new CompoundTag();
 		t.putInt("tier", d.level());
 		t.putInt("uses", d.uses());
@@ -199,8 +202,12 @@ public final class SellWand {
 			fail(p, "Your Sell Wand is out of uses - recharge it in /shop > Sell Wand.");
 			return;
 		}
-		Container container = (Container) be;
 		BlockState state = level.getBlockState(pos);
+		if (!canOpen(p, level, pos, state, be)) {
+			fail(p, "That container is locked.");
+			return;
+		}
+		Container container = (Container) be;
 		if (state.getBlock() instanceof ChestBlock chest) {
 			Container both = ChestBlock.getContainer(chest, state, level, pos, true);
 			if (both != null) container = both;
@@ -234,6 +241,16 @@ public final class SellWand {
 		String usesLeft = tier.unlimited() ? "" : " (" + (d.uses() - 1) + " uses left)";
 		p.sendSystemMessage(Component.literal("Sold " + items + " items for " + coins + " coins" + usesLeft)
 			.withStyle(ChatFormatting.GOLD), true);
+	}
+
+	/** Same lock rule as opening it by hand: a locked container (or locked half of a double chest) is refused. */
+	private static boolean canOpen(ServerPlayer p, Level level, BlockPos pos, BlockState state, BlockEntity be) {
+		if (be instanceof BaseContainerBlockEntity base && !base.canOpen(p)) return false;
+		if (state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+			BlockEntity other = level.getBlockEntity(ChestBlock.getConnectedBlockPos(pos, state));
+			if (other instanceof BaseContainerBlockEntity base && !base.canOpen(p)) return false;
+		}
+		return true;
 	}
 
 	private static void fail(ServerPlayer p, String msg) {

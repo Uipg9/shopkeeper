@@ -26,7 +26,28 @@ final class ShopSell {
 	record LastSale(List<ItemStack> items, long credited, long gameTime) {}
 
 	static final long UNDO_TICKS = 30 * 20;
+	static final String UNDO_EXPIRED = "Nothing to undo (sales can be undone for 30 seconds).";
 	private static final Map<UUID, LastSale> LAST = new ConcurrentHashMap<>();
+
+	/** Why an undo of a sale made at saleTime (credited coins) is refused at now with this balance; null if allowed. */
+	static String undoError(long saleTime, long credited, long now, long balance) {
+		if (now - saleTime > UNDO_TICKS || now < saleTime) return UNDO_EXPIRED;
+		if (credited > balance) return "You need " + credited + " coins to buy that back.";
+		return null;
+	}
+
+	static void remember(UUID id, LastSale sale) {
+		LAST.put(id, sale);
+	}
+
+	static boolean hasUndo(UUID id) {
+		return LAST.containsKey(id);
+	}
+
+	/** Forgets every pending undo (server stopping), so nothing leaks into the next world. */
+	static void clearUndo() {
+		LAST.clear();
+	}
 
 	/** True for a non-empty stack with no data components changed (only those can be sold). */
 	static boolean isPlain(ItemStack s) {
@@ -63,7 +84,7 @@ final class ShopSell {
 
 		void commit(ServerPlayer p) {
 			if (items.isEmpty()) return;
-			LAST.put(p.getUUID(), new LastSale(List.copyOf(items), credited, p.level().getGameTime()));
+			remember(p.getUUID(), new LastSale(List.copyOf(items), credited, p.level().getGameTime()));
 		}
 	}
 
@@ -71,9 +92,11 @@ final class ShopSell {
 	static String undo(ShopService svc, ServerPlayer p) {
 		LastSale sale = LAST.get(p.getUUID());
 		long now = p.level().getGameTime();
-		if (sale == null || now - sale.gameTime() > UNDO_TICKS || now < sale.gameTime()) {
-			LAST.remove(p.getUUID());
-			return "Nothing to undo (sales can be undone for 30 seconds).";
+		if (sale == null) return UNDO_EXPIRED;
+		String err = undoError(sale.gameTime(), sale.credited(), now, svc.economy().balance(p.getUUID()));
+		if (err != null) {
+			if (UNDO_EXPIRED.equals(err)) LAST.remove(p.getUUID());
+			return err;
 		}
 		if (sale.credited() > 0) {
 			Economy.Result r = svc.economy().spend(p.getUUID(), sale.credited());

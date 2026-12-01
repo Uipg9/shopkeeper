@@ -171,7 +171,7 @@ public final class ShopGui extends SimpleGui {
 		if (!offers.isEmpty()) {
 			GuiElementBuilder bm = new GuiElementBuilder(Items.SKELETON_SKULL).setName(plain("Black Market", ChatFormatting.DARK_PURPLE))
 				.addLoreLine(Component.literal("Used gear, books, rare loot and mystery bundles.").withStyle(ChatFormatting.GRAY))
-				.addLoreLine(Component.literal("New stock every day. Can't be sold back.").withStyle(ChatFormatting.GRAY));
+				.addLoreLine(Component.literal("New stock every day. Never worth selling back.").withStyle(ChatFormatting.GRAY));
 			if (blackMarketSelected) bm.glow();
 			setSlot(ShopRouter.BLACK_MARKET_SLOT, bm);
 		}
@@ -208,7 +208,7 @@ public final class ShopGui extends SimpleGui {
 			for (BlackMarket.Offer o : offers) {
 				int slot = ShopRouter.ITEM_START + o.slot();
 				if (o.slot() < 0 || slot >= ShopRouter.ITEM_END) continue;
-				boolean sold = eco.isBlackMarketBought(id, day, o.slot());
+				boolean sold = eco.isBlackMarketBought(id, day, BlackMarket.purchaseKey(o));
 				ItemStack stack = BlackMarketStock.display(access, o, sold, lockedTierName(cfg, eco, o));
 				if (stack.isEmpty()) continue;
 				if (sold) {
@@ -610,7 +610,7 @@ public final class ShopGui extends SimpleGui {
 			fail("Unlock the " + locked + " tier first.");
 			return;
 		}
-		if (eco.isBlackMarketBought(id, day, offer.slot())) {
+		if (eco.isBlackMarketBought(id, day, BlackMarket.purchaseKey(offer))) {
 			fail("Already sold out.");
 			return;
 		}
@@ -633,7 +633,7 @@ public final class ShopGui extends SimpleGui {
 			fail("Not enough coins.");
 			return;
 		}
-		if (!eco.markBlackMarketBought(id, day, offer.slot())) return;
+		if (!eco.markBlackMarketBought(id, day, BlackMarket.purchaseKey(offer))) return;
 		Economy.Result r = eco.spend(id, offer.price());
 		if (!r.ok()) {
 			// unreachable after the balance check; the mark stays so nothing can be duplicated

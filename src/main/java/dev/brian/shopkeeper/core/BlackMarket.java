@@ -16,7 +16,8 @@ import java.util.Set;
  * <p>After the gear offers come fixed daily extras (each toggleable in the config): {@link #BOOKS_PER_DAY} enchanted
  * books, {@link #RARE_PER_DAY} rare goods and {@link #CRATES_PER_DAY} "Mystery Bundle". These use their own Randoms
  * (salted from day/seed), so the gear sequence is unchanged and toggling one kind does not reshuffle another.
- * Exactly one offer per day is "lucky": half price (min 1). Slots are contiguous from 0.
+ * Exactly one offer per day is "lucky": half price (min 1). Slots are contiguous from 0. Finally no offer is priced
+ * below {@link #resaleValue}, so nothing can be bought here and sold to the shop at a profit.
  */
 public final class BlackMarket {
 	private BlackMarket() {}
@@ -63,6 +64,10 @@ public final class BlackMarket {
 		/** A plain, non-lucky gear offer. */
 		public Offer(int slot, String itemId, double durabilityLeft, List<Ench> enchants, long price) {
 			this(slot, itemId, durabilityLeft, enchants, price, Kind.GEAR, 1, false, List.of());
+		}
+
+		Offer withPrice(long newPrice) {
+			return new Offer(slot, itemId, durabilityLeft, enchants, newPrice, kind, count, lucky, contents);
 		}
 
 		Offer asLucky() {
@@ -245,6 +250,11 @@ public final class BlackMarket {
 			int lucky = salted(day, seed, 4).nextInt(out.size());
 			out.set(lucky, out.get(lucky).asLucky());
 		}
+		for (int i = 0; i < out.size(); i++) {
+			Offer o = out.get(i);
+			long floor = resaleValue(o, cfg);
+			if (o.price() < floor) out.set(i, o.withPrice(floor));
+		}
 		return List.copyOf(out);
 	}
 
@@ -329,6 +339,44 @@ public final class BlackMarket {
 			}
 			out.add(new Offer(out.size(), CRATE_ID, 1.0, List.of(), CRATE_PRICE, Kind.CRATE, 1, false, goods));
 		}
+	}
+
+	/**
+	 * What the shop would pay, at the best (hot) sell price, for the plain items an offer hands over: undamaged rare
+	 * goods, and a crate's bundle plus its contents. Damaged gear and enchanted books cannot be sold, so they are 0.
+	 * Offers are never priced below this, so buying from the black market to sell to the shop never profits.
+	 */
+	static long resaleValue(Offer o, ShopConfig cfg) {
+		long v = 0;
+		switch (o.kind()) {
+			case RARE -> {
+				if (o.durabilityLeft() >= 1.0) v += bestSell(cfg, o.itemId()) * o.count();
+			}
+			case CRATE -> {
+				v += bestSell(cfg, o.itemId());
+				for (Good g : o.contents()) v += bestSell(cfg, g.itemId()) * g.count();
+			}
+			default -> {
+			}
+		}
+		return v;
+	}
+
+	private static long bestSell(ShopConfig cfg, String itemId) {
+		ShopConfig.Item it = cfg.item(itemId);
+		return it == null || !it.sellable() ? 0 : Daily.hotSell(it);
+	}
+
+	/**
+	 * Stable per-day purchase key: kind + item id (+ the stored enchant for books). Unlike the slot index it does not
+	 * change when a {@code /shop reload} shifts the layout, so a bought offer stays sold out. Never negative.
+	 */
+	public static int purchaseKey(Offer o) {
+		StringBuilder sb = new StringBuilder(o.kind().name()).append('|').append(o.itemId());
+		if (o.kind() == Kind.BOOK) {
+			for (Ench e : o.enchants()) sb.append('|').append(e.enchantId()).append(':').append(e.level());
+		}
+		return sb.toString().hashCode() & 0x7FFFFFFF;
 	}
 
 	/** Rough shop value of a crate's contents (for balancing and tests). */
