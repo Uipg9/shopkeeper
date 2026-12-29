@@ -1,8 +1,6 @@
 package dev.brian.shopkeeper;
 
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.brian.shopkeeper.core.SellPlan;
 import dev.brian.shopkeeper.core.ShopConfig;
@@ -12,8 +10,12 @@ import java.util.List;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -39,12 +41,13 @@ public final class ShopCommands {
 				.then(Commands.literal("recharge").executes(ctx -> wandAction(ctx.getSource(), SellWand::recharge, "Sell Wand recharged."))));
 			// String (not word) so quoted "minecraft:diamond" or "iron ingot" also parse.
 			dispatcher.register(Commands.literal("buy")
-				.then(Commands.argument("item", StringArgumentType.string())
-					.suggests((ctx, b) -> ShopBuy.suggest(ctx.getSource(), b))
-					.executes(ctx -> ShopBuy.buy(ctx.getSource(), StringArgumentType.getString(ctx, "item"), 1))
-					.then(Commands.argument("quantity", IntegerArgumentType.integer(1, ShopBuy.MAX_QUANTITY))
-						.executes(ctx -> ShopBuy.buy(ctx.getSource(), StringArgumentType.getString(ctx, "item"),
-							IntegerArgumentType.getInteger(ctx, "quantity"))))));
+				.then(Commands.argument("item", StringArgument.string())
+					.suggests(SuggestionProviders.serverOnly((server, ctx, b) ->
+						ShopBuy.suggest(ctx.getSource().entity() instanceof ServerPlayer p ? p : null, b)))
+					.executes(ctx -> ShopBuy.buy(ctx.getSource(), StringArgument.getString(ctx, "item"), 1))
+					.then(Commands.argument("quantity", IntegerArgument.integer(1, ShopBuy.MAX_QUANTITY))
+						.executes(ctx -> ShopBuy.buy(ctx.getSource(), StringArgument.getString(ctx, "item"),
+							IntegerArgument.getInteger(ctx, "quantity"))))));
 			dispatcher.register(Commands.literal("shop")
 				.executes(ctx -> {
 					ServerPlayer p = ctx.getSource().getPlayerOrException();
@@ -74,10 +77,10 @@ public final class ShopCommands {
 				.then(Commands.literal("sellall").executes(ctx -> sellAll(ctx.getSource(), false)))
 				.then(Commands.literal("wand").executes(ctx -> openWandTab(ctx.getSource())))
 				.then(Commands.literal("reload")
-					.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+					.requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
 					.executes(ctx -> reload(ctx.getSource())))
 				.then(Commands.literal("integrations")
-					.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+					.requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
 					.executes(ctx -> integrations(ctx.getSource()))));
 		});
 	}

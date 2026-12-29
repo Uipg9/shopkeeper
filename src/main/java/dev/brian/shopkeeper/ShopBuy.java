@@ -15,7 +15,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -32,12 +32,11 @@ final class ShopBuy {
 	static final int MAX_QUANTITY = 2304; // 36 slots x 64
 
 	/** Short ids of config items; items in the player's unlocked tiers only, unless none of those match the prefix. */
-	static CompletableFuture<Suggestions> suggest(CommandSourceStack source, SuggestionsBuilder builder) {
+	static CompletableFuture<Suggestions> suggest(ServerPlayer p, SuggestionsBuilder builder) {
 		ShopService svc = ShopService.get();
 		if (svc == null) return builder.buildFuture();
 		ShopConfig cfg = svc.config();
 		Economy eco = svc.economy();
-		ServerPlayer p = source.getPlayer();
 		String prefix = builder.getRemaining().toLowerCase(Locale.ROOT);
 		List<String> unlocked = new ArrayList<>();
 		List<String> all = new ArrayList<>();
@@ -47,7 +46,7 @@ final class ShopBuy {
 			all.add(s);
 			if (p != null && eco.isUnlocked(p.getUUID(), it.tier())) unlocked.add(s);
 		}
-		return SharedSuggestionProvider.suggest(unlocked.isEmpty() ? all : unlocked, builder);
+		return SuggestionContext.suggest(unlocked.isEmpty() ? all : unlocked, builder);
 	}
 
 	static int buy(CommandSourceStack source, String query, int qty) throws CommandSyntaxException {

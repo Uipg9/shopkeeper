@@ -1,6 +1,6 @@
 # Shopkeeper
 
-A single-player `/shop` for **Minecraft 26.3** (Fabric). Earn coins by selling what you farm, mine and cook, then spend them on tools, materials and rare items. It is a plain vanilla chest menu, so there is nothing to install on the client beyond the mod itself, and it works with controllers.
+A single-player `/shop` for **Minecraft 26.4** (Fabric). Earn coins by selling what you farm, mine and cook, then spend them on tools, materials and rare items. It is a plain vanilla chest menu, so there is nothing to install on the client beyond the mod itself, and it works with controllers.
 
 ## Commands
 
@@ -106,7 +106,7 @@ Any mod can put its items in the shop without depending on Shopkeeper: ship a `s
 
 ## Requirements
 
-Minecraft 26.3, Fabric Loader 0.20.1 or newer, and Fabric API. [sgui](https://github.com/Patbox/sgui) is bundled inside the jar.
+Minecraft 26.4, Fabric Loader 0.20.1 or newer, and Fabric API. [sgui](https://github.com/Patbox/sgui) is bundled inside the jar.
 
 ## Build and verify (PowerShell)
 
